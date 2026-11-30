@@ -60,6 +60,16 @@ echo "=== [1/4] Disable telemetry / cloud-control packages ==="
 #   com.xiaomi.joyose        MIUI performance telemetry
 #   com.miui.systemAdSolution MIUI ad framework (UAD: "Spyware")
 #   com.miui.bugreport       Mi Feedback
+#
+# Second batch (2026-12-01, found by full UAD scan):
+#   com.xiaomi.macro             411x "collections", 241x "track", connects to
+#                                tracking.miui.com / .intl / .rus / .india and
+#                                staging.tracking.miui.com. UAD: "collects the IMEI".
+#   com.qualcomm.qti.server.qtiwifi
+#                                UAD: "it's made for analytics... collect CSI data
+#                                from cfrtool via hidl"
+#   com.xiaomi.touchservice      UAD: "uses miui analytics, looks like a tracking touch"
+#   com.xiaomi.NetworkBoost      UAD: "placebo... has permission to MIUI analytics"
 for p in com.qualcomm.qti.autoregistration \
          com.miui.wmsvc \
          com.miui.uireporter \
@@ -69,7 +79,11 @@ for p in com.qualcomm.qti.autoregistration \
          com.qti.diagservices \
          com.qualcomm.qti.devicestatisticsservice \
          com.android.adservices.api \
-         com.android.ondevicepersonalization.services; do
+         com.android.ondevicepersonalization.services \
+         com.xiaomi.macro \
+         com.qualcomm.qti.server.qtiwifi \
+         com.xiaomi.touchservice \
+         com.xiaomi.NetworkBoost; do
   if pm disable-user --user 0 "$p" >/dev/null 2>&1; then
     echo "  OK   $p"
   else
@@ -82,6 +96,36 @@ for p in com.qualcomm.qti.autoregistration \
   cmd appops set "$p" RUN_ANY_IN_BACKGROUND deny >/dev/null 2>&1
   am force-stop "$p" >/dev/null 2>&1
 done
+
+# ------------------------------------------------------------------
+# com.xiaomi.location.fused — DO NOT DISABLE, but DO wipe its history
+# ------------------------------------------------------------------
+# MIUI hard-binds the fused location provider to this package:
+#     fused provider: identity=1000/com.xiaomi.location.fused
+#                     target service=...FusedLocationService@1
+#                     connected=true
+# Disabling it leaves target service=null / connected=false and location
+# stops working entirely (tested and rolled back on 2026-12-01).
+#
+# It does however keep a persistent WiFi fingerprint database:
+#     shared_prefs/connected_wifi.xml   <- 40+ SSIDs, each with every AP BSSID
+#     databases/metoknlp.db             <- locationcache table
+#     shared_prefs/nlp_record_for_shutdown.xml  <- counters (locinfonclonecount=201)
+#
+# So the right move is to clear the accumulated history without removing
+# the package. pm clear wipes the database and prefs; the current network
+# is re-recorded immediately afterwards, which is unavoidable and fine.
+if pm list packages 2>/dev/null | grep -q "^package:com.xiaomi.location.fused$"; then
+  WIFI_N=$(grep -c '<string name=' /data/data/com.xiaomi.location.fused/shared_prefs/connected_wifi.xml 2>/dev/null || echo 0)
+  if [ "$WIFI_N" -gt 3 ]; then
+    am force-stop com.xiaomi.location.fused >/dev/null 2>&1
+    sleep 1
+    pm clear com.xiaomi.location.fused >/dev/null 2>&1 && \
+      echo "  OK   wiped location history ($WIFI_N WiFi fingerprints removed)"
+  else
+    echo "  OK   location history already clean ($WIFI_N entries)"
+  fi
+fi
 
 # Wipe the device fingerprint autoregistration already cached.
 if [ -d /data/data/com.qualcomm.qti.autoregistration ]; then
@@ -185,17 +229,19 @@ getenforce
 
 echo -n "disabled pkgs : "
 pm list packages -d 2>/dev/null | grep -cE "." | tr -d '\n'
-echo " (was 24 before hardening; 34 after)"
+echo " (was 24 before hardening; 38 after)"
 
 echo -n "cloud pkgs    : "
 N=0
 for p in com.qualcomm.qti.autoregistration com.miui.wmsvc com.miui.uireporter \
          com.miui.otaprovision com.xiaomi.metoknlp com.xiaomi.security.onetrack \
          com.qti.diagservices com.qualcomm.qti.devicestatisticsservice \
-         com.android.adservices.api com.android.ondevicepersonalization.services; do
+         com.android.adservices.api com.android.ondevicepersonalization.services \
+         com.xiaomi.macro com.qualcomm.qti.server.qtiwifi \
+         com.xiaomi.touchservice com.xiaomi.NetworkBoost; do
   pm list packages -d 2>/dev/null | grep -q "^package:$p$" && N=$((N+1))
 done
-echo "$N/10 disabled"
+echo "$N/14 disabled"
 
 echo -n "QDMA          : "
 if pm list packages -d 2>/dev/null | grep -q '^package:com.qti.qcc$'; then

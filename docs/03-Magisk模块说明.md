@@ -1,7 +1,7 @@
 # 03 · Magisk 模块说明
 
 > 采集时间：2026-12-01
-> 本机 Magisk 26.1 (26100)，共 9 个模块
+> 本机 Magisk 26.1 (26100)，共 **11** 个模块
 
 ## 已装模块清单
 
@@ -14,6 +14,8 @@ ProxyPinCA
 RescueBrick
 WorkSettingPro
 miui_guard
+yt-morphe              ← 2026-12-01 新增
+zygisk-detach          ← 2026-12-01 新增
 zygisk_lsposed
 zygisk_shamiko
 ```
@@ -24,6 +26,7 @@ zygisk_shamiko
 |---|---|---|
 | **root 隐藏** | `zygisk_shamiko` | 核心，见下 |
 | **框架** | `zygisk_lsposed` | Xposed 模块运行时 |
+| **YouTube 去广告** | `yt-morphe` + `zygisk-detach` | 2026-12-01 新增，见下 |
 | **救砖** | `RescueBrick` + `Automatic_brick_rescue` | 双保险，见下 |
 | **抓包** | `HttpCanary336` + `ProxyPinCA` | 两个抓包工具的 CA 证书 |
 | **系统增强** | `miui_guard`、`WorkSettingPro`、`GGAT_10007` | — |
@@ -31,6 +34,125 @@ zygisk_shamiko
 ---
 
 ## 重点模块
+
+### `yt-morphe` —— YouTube 去广告（2026-12-01 新增）
+
+**方案选型过程**：
+
+| 方案 | 评价 |
+|---|---|
+| ReVanced Manager（30k stars） | 需要在手机上手动 patch，步骤多 |
+| j-hc/revanced-magisk-module（7.7k，日更） | 构建产物按需生成，最新 release 只有 Google Photos |
+| **NoName-exe/revanced-extended（4.2k）** | ✅ **提供现成 Magisk 模块，2026-11-27 构建** |
+| Svznify/MorpheX | 版本更旧（20.47.62） |
+
+**最终选用**：`NoName-exe/revanced-extended` 的 `youtube-morphe-module-v21.30.216-all.zip`
+
+```
+模块 ID     : yt-morphe
+版本        : v21.30.216 (patches 2.4.0.mpp)
+versionCode : 166
+构建时间    : 2026-11-27
+大小        : 229 MB
+```
+
+**模块结构**：
+
+```
+yt-morphe/
+├── module.prop
+├── config              PKG_NAME=com.google.android.youtube
+│                       PKG_VER=21.30.216
+├── base.apk            ← 补丁过的 YouTube（79 MB）
+├── stock/base.apk      ← 原版 YouTube（199 MB，用于对照/回滚）
+├── bin/{arm64,arm,x64,x86}/cmpr   解压工具
+├── utils.sh  service.sh  action.sh  uninstall.sh
+└── META-INF/           Magisk 安装脚本
+```
+
+**工作原理**：用 Magisk 的挂载机制，把 `base.apk` 覆盖到
+`/data/app/.../com.google.android.youtube-.../base.apk`。系统看到的
+是补丁版，但包名、签名、数据都保持原样。
+
+**安装时发生的重要事件**：
+
+```
+- Updating com.google.android.youtube to 21.30.216
+Failure [INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected:
+  Update version code 1561187872 is older than current 1561314006]
+- Uninstalling...
+- Updating com.google.android.youtube to 21.30.216
+- Extracting native libs
+- Mounting com.google.android.youtube
+- Optimizing com.google.android.youtube
+- Done
+```
+
+**模块自动卸载了原版 21.46.522，然后安装 21.30.216 并挂载。**
+这是预期行为——Morphe patches 2.4.0 只支持到 21.30.216，无法直接
+补丁 21.46.522。
+
+> ⚠️ **代价：降级 + 重装，YouTube 的本地设置和数据会重置。**
+> 账号登录状态如果存在 Google 账号体系里则不受影响。
+
+**安装后状态**：
+
+```
+versionName=21.30.216
+codePath=/data/app/~~Cwmbd1-.../com.google.android.youtube-.../
+mount: /dev/block/dm-39 on .../base.apk type f2fs    ← 挂载生效
+```
+
+**功能验证**：通过 URL intent 启动成功，界面正常，底部导航（首页/Shorts/
+订阅/媒体库）完好，无崩溃。因国内网络访问 YouTube 受限，未能完整验证
+去广告效果。
+
+**补丁包含的功能**（Morphe patches 2.4.0 标准集）：
+
+- 移除视频广告 / 首页广告 / Shorts 广告
+- 后台播放
+- 画中画
+- 移除视频信息栏广告
+- SponsorBlock 支持
+- 禁用 Play Store 更新检测
+
+### `zygisk-detach` —— 阻止 Play 商店自动更新（2026-12-01 新增）
+
+**为什么需要**：YouTube Morphe 是 21.30.216，但 Play 商店会不断提示更新到
+最新版。一旦更新，模组挂载就会被覆盖，去广告失效。
+
+```
+模块 ID     : zygisk-detach
+版本        : v1.24.0
+作者        : j-hc
+大小        : 362 KB
+依赖        : Zygisk（本机 zygisk=1，已启用）
+```
+
+**配套 App**：`com.jhc.detach`（zygisk-detach-app v1.4，1.4 MB）
+
+**安装踩的坑**：
+
+```bash
+$ adb install zygisk-detach-app-v1.4.apk
+Failure [INSTALL_FAILED_USER_RESTRICTED: Install canceled by user]
+```
+
+MIUI 的「通过 USB 安装应用」限制拦截了标准 adb install。**正确做法是用
+su 绕过**：
+
+```bash
+adb push zygisk-detach-app-v1.4.apk /data/local/tmp/
+adb shell su -c "pm install -r /data/local/tmp/zygisk-detach-app-v1.4.apk"
+# → Success
+```
+
+> 这是 MIUI 的常见限制，其他机型（OPPO/荣耀）上 adb install 正常。
+> **以后在这台平板上装 APK 一律用 `su -c pm install`。**
+
+**使用方法**：打开 App → 找到 YouTube → 勾选 detach。
+detach 后 Play 商店不再看到这个应用，也就不会提示更新。
+
 
 ### `zygisk_shamiko` —— root 隐藏
 

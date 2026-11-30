@@ -50,6 +50,8 @@
 |---|---|
 | `zygisk_shamiko` | **root 隐藏**。把已授权的 root 痕迹从目标 App 的进程视图中抹掉，应对银行/游戏的反作弊检测 |
 | `zygisk_lsposed` | LSPosed 框架，Xposed 模块运行时 |
+| **`yt-morphe`** | **YouTube 去广告**（v21.30.216 / Morphe patches 2.4.0）。挂载补丁版替换系统 YouTube |
+| **`zygisk-detach`** | 阻止 Play 商店自动更新 YouTube（否则模块会被覆盖） |
 | `miui_guard` | MIUI 保护/增强 |
 | `RescueBrick` | **救砖模块**。开机卡死时自动回滚，避免刷坏后无法恢复 |
 | `Automatic_brick_rescue` | 同上，另一套救砖方案（双保险） |
@@ -60,6 +62,37 @@
 > **救砖双保险**是本机最值得说明的一点：`RescueBrick` + `Automatic_brick_rescue`
 > 两个独立方案并存，即使某个模块把系统搞挂，也能自动回滚。
 > 这是解锁 BL 的机器必须配备的保险。
+
+### YouTube 去广告（2026-12-01 新增）
+
+**方案**：`NoName-exe/revanced-extended` 提供的成品 Magisk 模块
+（4.2k stars，2026-11-27 构建，Morphe patches 2.4.0）。
+
+| 项 | 值 |
+|---|---|
+| 模块 | `yt-morphe` v21.30.216 (patches 2.4.0.mpp) |
+| 大小 | 229 MB |
+| 原理 | Magisk 挂载补丁版 `base.apk` 覆盖系统 YouTube |
+| 副作用 | **原版 21.46.522 被卸载，降级到 21.30.216**（patches 尚不支持 21.46） |
+| 配套 | `zygisk-detach` v1.24.0 + App `com.jhc.detach` 阻止商店更新 |
+
+安装时模块自动处理了版本降级：
+
+```
+- Updating com.google.android.youtube to 21.30.216
+Failure [INSTALL_FAILED_VERSION_DOWNGRADE: ... 1561187872 < 1561314006]
+- Uninstalling...                    ← 自动卸载原版
+- Updating com.google.android.youtube to 21.30.216
+- Mounting com.google.android.youtube
+- Done
+```
+
+功能：移除视频/首页/Shorts 广告，后台播放，画中画，SponsorBlock 支持。
+
+> ⚠️ **MIUI 装 APK 必须用 su**：
+> `adb install` 会被 `INSTALL_FAILED_USER_RESTRICTED` 拦截。
+> 正确做法：`adb push xxx.apk /data/local/tmp/` 然后
+> `adb shell su -c "pm install -r /data/local/tmp/xxx.apk"`。
 
 ---
 
