@@ -74,7 +74,7 @@
 | 大小 | 229 MB |
 | 原理 | Magisk 挂载补丁版 `base.apk` 覆盖系统 YouTube |
 | 副作用 | **原版 21.46.522 被卸载，降级到 21.30.216**（patches 尚不支持 21.46） |
-| 配套 | `zygisk-detach` v1.24.0 + App `com.jhc.detach` 阻止商店更新 |
+| 配套 | `zygisk-detach` v1.24.0 + App `com.jhc.detach` 阻止商店更新（**已 detach**） |
 
 安装时模块自动处理了版本降级：
 

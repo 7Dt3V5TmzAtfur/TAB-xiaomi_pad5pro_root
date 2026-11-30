@@ -150,8 +150,71 @@ adb shell su -c "pm install -r /data/local/tmp/zygisk-detach-app-v1.4.apk"
 > 这是 MIUI 的常见限制，其他机型（OPPO/荣耀）上 adb install 正常。
 > **以后在这台平板上装 APK 一律用 `su -c pm install`。**
 
-**使用方法**：打开 App → 找到 YouTube → 勾选 detach。
-detach 后 Play 商店不再看到这个应用，也就不会提示更新。
+#### ⚠️ 踩坑记录：App 报 "zygisk-detach is not installed"
+
+**现象**：装完模块后打开 App，界面一闪而过只显示
+`zygisk-detach is not installed`，然后退出。
+
+**根因**：`magisk --install-module` 解压到 `/data/adb/modules_update/`，
+**需要重启才迁移到 `/data/adb/modules/`**。我装完就清理临时文件、又没重启，导致：
+
+```bash
+$ ls /data/adb/modules/zygisk-detach/
+module.prop     214 B
+update          0 B      ← 空标记，表示"待迁移但从未完成"
+
+$ ls /data/adb/modules/zygisk-detach/zygisk/
+No such file or directory        ← 关键的 .so 文件根本不存在
+```
+
+而 App 检测的正是 `modules/zygisk-detach/` 下的完整性。
+
+**对比 `yt-morphe` 为什么没受影响**：它的实际挂载源是
+`/data/adb/rvhc/yt-morphe.apk`（79 MB），**独立于 modules 目录**，
+所以即使 modules 里的文件不全也能正常工作。
+
+**修复步骤**：
+
+```bash
+# 1. 手动迁移（不改动 modules_update 里的原始数据）
+adb shell su -c "rm -rf /data/adb/modules/zygisk-detach"
+adb shell su -c "cp -a /data/adb/modules_update/zygisk-detach /data/adb/modules/"
+adb shell su -c "rm -f /data/adb/modules/zygisk-detach/update"
+
+# 2. 用 CLI 直接 detach（不依赖 App UI，立即生效）
+adb shell su -c "/data/adb/modules/zygisk-detach/detach detach com.google.android.youtube"
+# → Changes are applied. No need for a reboot!
+
+# 3. 验证
+adb shell su -c "/data/adb/modules/zygisk-detach/detach list"
+# → com.google.android.youtube
+```
+
+**修复后**：App 界面正常，YouTube 显示为已勾选（`Detached` 标签下）。
+
+#### CLI 用法（比 App 更可靠）
+
+detach 模块自带一个 CLI，有 5 个子命令：
+
+```bash
+DETACH=/data/adb/modules/zygisk-detach/detach
+
+$DETACH list                          # 列出已 detach 的包
+$DETACH detach <package>              # detach 单个包
+$DETACH detachall                     # detach 所有
+$DETACH reset                         # 全部撤销
+$DETACH serialize                     # 重新生成 detach.bin
+```
+
+> **注意**：CLI 不支持 `ls` / `--help`，只接受上面 5 个命令，输错会提示
+> `Accepted commands are: 'detach', 'detachall', 'reset', 'list', 'serialize'`。
+
+数据落地在 `/data/adb/zygisk-detach/detach.bin`（52 字节）。
+
+**结论**：`magisk --install-module` 之后**要么重启，要么手动迁移**。
+App 的 "not installed" 不代表模块损坏，只是文件没到位。
+
+**detach 后 Play 商店不再看到 YouTube，也就不会提示更新。**
 
 
 ### `zygisk_shamiko` —— root 隐藏
